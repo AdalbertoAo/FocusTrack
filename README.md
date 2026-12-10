@@ -163,6 +163,8 @@ Em **Authentication → URL Configuration**:
 - Configure `Site URL` com a origem do frontend de produção, sem caminho (por exemplo, `https://your-app.vercel.app`).
 - Adicione cada callback usado à lista `Redirect URLs`, incluindo `http://localhost:3000/auth/callback` para desenvolvimento e `https://your-app.vercel.app/auth/callback` para produção.
 
+Para o Branding OAuth de uma aplicação externa em produção, usa a homepage pública `/`, a política `/privacy` e os termos `/terms`. Verifica o domínio no Google Search Console e adiciona-o em **Authorized domains** antes de submeter a aplicação para verificação. Se não conseguires verificar o subdomínio `vercel.app`, configura um domínio próprio para o frontend.
+
 Em produção, configure no Vercel:
 
 - `NEXT_PUBLIC_SUPABASE_URL`: a Project URL mostrada no dashboard do Supabase, normalmente `https://<project-ref>.supabase.co`.

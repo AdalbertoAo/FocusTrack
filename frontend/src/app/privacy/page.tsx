@@ -30,6 +30,10 @@ export default function PrivacyPolicyPage() {
             Esta política explica como o FocusTrack trata os dados usados para planear estudos,
             acompanhar sessões de foco e sincronizar sessões com o Google Calendar.
           </p>
+          <p className={paragraphClass}>
+            O FocusTrack é operado por Adalberto Silvestre, com contacto em Angola. Para questões
+            sobre privacidade, utiliza o email de contacto indicado no final desta página.
+          </p>
         </header>
 
         <section className={sectionClass}>
@@ -147,9 +151,12 @@ export default function PrivacyPolicyPage() {
           </p>
         </section>
 
-        <footer className="border-t border-white/10 pt-6 text-sm text-[#a3a8b7]">
+        <footer className="flex flex-wrap gap-5 border-t border-white/10 pt-6 text-sm text-[#a3a8b7]">
           <Link href="/login" className="text-[#a5a6ff] underline-offset-4 hover:underline">
             FocusTrack
+          </Link>
+          <Link href="/terms" className="text-[#a5a6ff] underline-offset-4 hover:underline">
+            Termos de Serviço
           </Link>
         </footer>
       </article>

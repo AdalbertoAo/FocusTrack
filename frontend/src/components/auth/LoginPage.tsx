@@ -89,6 +89,12 @@ export function LoginPage() {
             >
               Política de Privacidade
             </Link>
+            <Link
+              href="/terms"
+              className="text-[#a3a8b7] underline-offset-4 hover:text-white hover:underline"
+            >
+              Termos de Serviço
+            </Link>
           </footer>
         </div>
       </section>
