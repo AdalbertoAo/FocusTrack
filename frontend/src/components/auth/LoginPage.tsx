@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import Image from 'next/image';
 import { CalendarDays, FolderKanban, SlidersHorizontal, Timer } from 'lucide-react';
 import { AuthHeader } from './AuthHeader';
@@ -80,8 +81,14 @@ export function LoginPage() {
             </div>
           )}
 
-          <footer className="mt-12 text-xs text-[#a3a8b7]/70">
-            FocusTrack © 2026 · Produtividade para Engenharia &amp; Idiomas
+          <footer className="mt-12 flex flex-wrap items-center justify-between gap-3 text-xs text-[#a3a8b7]/70">
+            <span>FocusTrack © 2026 · Produtividade para Engenharia &amp; Idiomas</span>
+            <Link
+              href="/privacy"
+              className="text-[#a3a8b7] underline-offset-4 hover:text-white hover:underline"
+            >
+              Política de Privacidade
+            </Link>
           </footer>
         </div>
       </section>

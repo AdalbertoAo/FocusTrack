@@ -158,13 +158,18 @@ Configure no Supabase a URL de redirect OAuth:
 http://localhost:3000/auth/callback
 ```
 
+Em **Authentication → URL Configuration**:
+
+- Configure `Site URL` com a origem do frontend de produção, sem caminho (por exemplo, `https://your-app.vercel.app`).
+- Adicione cada callback usado à lista `Redirect URLs`, incluindo `http://localhost:3000/auth/callback` para desenvolvimento e `https://your-app.vercel.app/auth/callback` para produção.
+
 Em produção, configure no Vercel:
 
 - `NEXT_PUBLIC_SUPABASE_URL`: a Project URL mostrada no dashboard do Supabase, normalmente `https://<project-ref>.supabase.co`.
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`: a chave pública do projeto Supabase.
 - `NEXT_PUBLIC_API_BASE_URL`: a URL base do serviço da API no Render, por exemplo `https://your-api-service.onrender.com`.
 
-São serviços diferentes: `NEXT_PUBLIC_SUPABASE_URL` não deve apontar para o domínio do Render. No Supabase, defina a URL do frontend em **Authentication → URL Configuration** e adicione `<url-do-frontend>/auth/callback` à lista de redirect URLs permitidas. Depois de alterar variáveis no Vercel, crie um novo deployment para que os valores sejam aplicados.
+São serviços diferentes: `NEXT_PUBLIC_SUPABASE_URL` não deve apontar para o domínio do Render. Se o callback não estiver na lista `Redirect URLs`, o Supabase pode usar `Site URL` como destino, levando à raiz em vez de `/auth/callback`. Depois de alterar variáveis no Vercel, crie um novo deployment para que os valores sejam aplicados.
 
 Inicie o frontend:
 
@@ -258,7 +263,15 @@ O frontend pode ser publicado numa plataforma compatível com Next.js. Configure
 
 ### Backend
 
-Execute `backend/run.py` num serviço Python persistente. Configure `HOST=0.0.0.0`, `PORT` pela plataforma, URL HTTPS de CORS e ligações seguras ao PostgreSQL/Supabase.
+Execute `backend/run.py` num serviço Python persistente. Configure `HOST=0.0.0.0`, `PORT` pela plataforma e ligações seguras ao PostgreSQL/Supabase.
+
+No Render, defina `CORS_ALLOWED_ORIGINS` como uma lista separada por vírgulas com as origens exatas do frontend, sem caminhos nem barra final. Por exemplo:
+
+```text
+https://focus-track-eight.vercel.app,http://localhost:3000
+```
+
+Inclua `http://127.0.0.1:3000` apenas se também abrir o frontend local por esse endereço. Depois de alterar a variável, reinicie ou faça redeploy do serviço para aplicar a configuração.
 
 ## Estado atual
 
