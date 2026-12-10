@@ -1,0 +1,103 @@
+"""Repository port interfaces for persistence adapters."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Protocol
+
+from focus_calendar.domain.entities.study import (
+    PomodoroLog,
+    StudySession,
+    StudyTrack,
+    Topic,
+)
+from focus_calendar.domain.entities.user import GoogleCalendarConnection, UserProfile
+
+
+class UserProfileRepository(Protocol):
+    def get_by_id(self, user_id: str) -> UserProfile | None: ...
+    def upsert_from_auth(self, *, user_id: str, email: str, full_name: str | None) -> UserProfile: ...
+    def update(self, profile: UserProfile) -> UserProfile: ...
+
+
+class GoogleConnectionRepository(Protocol):
+    def get_by_user_id(self, user_id: str) -> GoogleCalendarConnection | None: ...
+    def upsert(self, connection: GoogleCalendarConnection) -> GoogleCalendarConnection: ...
+    def update_sync_state(
+        self,
+        *,
+        user_id: str,
+        calendar_id: str | None,
+        last_error: str | None,
+    ) -> None: ...
+
+
+class StudyTrackRepository(Protocol):
+    def list_by_user(self, user_id: str, *, include_archived: bool = False) -> list[StudyTrack]: ...
+    def get_by_id(self, user_id: str, track_id: str) -> StudyTrack | None: ...
+    def create(self, track: StudyTrack) -> StudyTrack: ...
+    def update(self, track: StudyTrack) -> StudyTrack: ...
+    def delete(self, user_id: str, track_id: str) -> bool: ...
+
+
+class TopicRepository(Protocol):
+    def list_by_user(
+        self,
+        user_id: str,
+        *,
+        track_id: str | None = None,
+        status: str | None = None,
+        difficulty: str | None = None,
+    ) -> list[dict[str, object]]: ...
+    def get_by_id(self, user_id: str, topic_id: str) -> Topic | None: ...
+    def get_many_by_ids(self, user_id: str, topic_ids: list[str]) -> list[Topic]: ...
+    def create(self, topic: Topic) -> Topic: ...
+    def update(self, topic: Topic) -> Topic: ...
+    def delete(self, user_id: str, topic_id: str) -> bool: ...
+
+
+class StudySessionRepository(Protocol):
+    def list_in_window(
+        self,
+        user_id: str,
+        *,
+        start_utc: datetime,
+        end_utc: datetime,
+    ) -> list[StudySession]: ...
+    def list_pending_google_sync(self, user_id: str) -> list[StudySession]: ...
+    def get_by_id(self, user_id: str, session_id: str) -> StudySession | None: ...
+    def create(self, session: StudySession) -> StudySession: ...
+    def update(self, session: StudySession) -> StudySession: ...
+    def update_google_sync(
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        google_event_id: str | None,
+        sync_status: str,
+        sync_error: str | None,
+        synced_at: datetime | None,
+    ) -> None: ...
+    def delete(self, user_id: str, session_id: str) -> bool: ...
+
+
+class PomodoroLogRepository(Protocol):
+    def get_active(self, user_id: str) -> PomodoroLog | None: ...
+    def get_by_id(self, user_id: str, log_id: str) -> PomodoroLog | None: ...
+    def create(self, log: PomodoroLog) -> PomodoroLog: ...
+    def update(self, log: PomodoroLog) -> PomodoroLog: ...
+    def sum_focus_minutes_by_track(
+        self,
+        user_id: str,
+        *,
+        start_utc: datetime,
+        end_utc: datetime,
+    ) -> dict[str, int]: ...
+    def get_period_summary(
+        self,
+        user_id: str,
+        *,
+        start_utc: datetime,
+        end_utc: datetime,
+    ) -> dict[str, int]: ...
+    def sum_focus_minutes_by_session_topics(self, user_id: str, session_ids: list[str]) -> dict[tuple[str, str], int]: ...

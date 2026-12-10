@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+@theme inline {
+  --color-background: #0c1016;
+  --color-foreground: #e8edf5;
+  --color-primary: #a8c7ff;
+  --color-primary-container: #24589a;
+  --color-on-primary-container: #e7efff;
+  --color-on-primary-fixed: #071b36;
+  --color-secondary: #9ee2c1;
+  --color-secondary-container: #17513b;
+  --color-tertiary: #d7baff;
+  --color-error: #ffb4ab;
+  --color-error-container: #8c1d18;
+  --color-on-error-container: #ffdad6;
+  --color-surface: #111720;
+  --color-surface-container-lowest: #0b0f15;
+  --color-surface-container-low: #151c26;
+  --color-surface-container: #1b2430;
+  --color-surface-container-high: #253140;
+  --color-surface-container-highest: #303e4e;
+  --color-surface-bright: #374658;
+  --color-on-surface: #e5eaf2;
+  --color-on-surface-variant: #b7c2d1;
+  --color-outline: #8592a4;
+  --color-outline-variant: #3c4858;
+
+  --font-headline-lg-mobile: Arial, Helvetica, sans-serif;
+  --font-headline-lg: Arial, Helvetica, sans-serif;
+  --font-headline-md: Arial, Helvetica, sans-serif;
+  --font-headline-sm: Arial, Helvetica, sans-serif;
+  --font-body-md: Arial, Helvetica, sans-serif;
+  --font-body-sm: Arial, Helvetica, sans-serif;
+  --font-label-md: Arial, Helvetica, sans-serif;
+  --font-label-sm: Arial, Helvetica, sans-serif;
+  --font-mono-data: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --text-headline-lg-mobile: 1.875rem;
+  --text-headline-lg: 2.25rem;
+  --text-headline-md: 1.25rem;
+  --text-headline-sm: 1rem;
+  --text-body-md: 0.875rem;
+  --text-body-sm: 0.8125rem;
+  --text-label-md: 0.8125rem;
+  --text-label-sm: 0.6875rem;
+  --text-mono-data: 0.75rem;
+}
+
+body {
+  min-height: 100%;
+  background: var(--color-surface-container-lowest);
+  color: var(--color-on-surface);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
