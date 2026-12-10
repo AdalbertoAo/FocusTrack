@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { AlertCircle, LoaderCircle, ShieldCheck, Zap } from "lucide-react";
 import { apiRequest } from "@/lib/api";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { readPendingOnboarding, PENDING_ONBOARDING_KEY } from "@/features/auth/onboarding";
@@ -15,7 +16,7 @@ export function GoogleOAuthCallback() {
   const router = useRouter();
   const { session, loading, error: authError } = useAuth();
   const started = useRef(false);
-  const [message, setMessage] = useState("A concluir o login Google...");
+  const [message, setMessage] = useState("A validar a sessão Google...");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -28,7 +29,7 @@ export function GoogleOAuthCallback() {
       try {
         const reconnectCalendar =
           new URLSearchParams(window.location.search).get("reconnect_calendar") === "1";
-        setMessage("A preparar o teu perfil...");
+        setMessage("A acordar o servidor e a preparar o teu perfil...");
         const profile = await apiRequest<ApiProfile>("/api/me", session.access_token);
 
         const preferences = readPendingOnboarding();
@@ -84,12 +85,46 @@ export function GoogleOAuthCallback() {
   const visibleError = error ?? missingSessionError;
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-surface-container-lowest px-6 text-on-surface">
-      <section className="w-full max-w-lg rounded-xl border border-outline-variant bg-surface-container-low p-6 text-center">
-        <h1 className="font-headline-md text-headline-md">A autenticar</h1>
-        <p role={visibleError ? "alert" : "status"} className="mt-3 font-body-sm text-body-sm text-on-surface-variant">
-          {visibleError ?? message}
-        </p>
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#0b0f17] px-6 py-10 text-[#e5e7eb]">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-80 bg-gradient-to-b from-[#6366f1]/10 to-transparent"
+      />
+      <section className="relative w-full max-w-md rounded-2xl border border-white/10 bg-[#151923] p-7 text-center shadow-2xl shadow-black/30 sm:p-9">
+        <div className="mx-auto mb-6 flex h-12 w-12 items-center justify-center rounded-xl border border-[#6366f1]/30 bg-[#6366f1]/15 text-[#a5a6ff]">
+          <Zap aria-hidden="true" size={24} />
+        </div>
+        <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
+          A preparar o teu espaço
+        </h1>
+        <div
+          role={visibleError ? "alert" : "status"}
+          aria-live="polite"
+          className="mt-5 flex items-center justify-center gap-2 text-sm text-[#c7c9d2]"
+        >
+          {visibleError ? (
+            <AlertCircle aria-hidden="true" className="shrink-0 text-[#ffb4ab]" size={18} />
+          ) : (
+            <LoaderCircle
+              aria-hidden="true"
+              className="shrink-0 animate-spin text-[#a5a6ff]"
+              size={18}
+            />
+          )}
+          <span>{visibleError ?? message}</span>
+        </div>
+        {!visibleError && (
+          <>
+            <p className="mt-4 text-sm leading-relaxed text-[#a3a8b7]">
+              Se o servidor esteve inativo, pode demorar um pouco a iniciar. Estamos a tratar do
+              teu perfil e do calendário.
+            </p>
+            <div className="mt-6 flex items-center justify-center gap-2 text-xs text-[#a3a8b7]/80">
+              <ShieldCheck aria-hidden="true" className="text-[#4edea3]" size={15} />
+              A tua sessão está protegida
+            </div>
+          </>
+        )}
         {visibleError && (
           <div className="mt-5 flex justify-center gap-3">
             {session && (

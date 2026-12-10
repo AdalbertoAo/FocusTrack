@@ -2,18 +2,16 @@ import { Zap } from 'lucide-react';
 
 export function AuthHeader() {
   return (
-    <header className="flex flex-col items-center text-center mb-8 md:mb-10">
-      <div className="flex items-center gap-3 mb-2">
-        <div className="w-10 h-10 rounded-xl bg-primary-container/15 border border-primary/30 flex items-center justify-center text-primary">
-          <Zap aria-hidden="true" size={22} />
-        </div>
-        <span className="font-headline-md text-headline-md text-on-surface tracking-tight">
+    <header className="mb-12 flex items-center gap-3">
+      <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#6366f1]/30 bg-[#6366f1]/15 text-[#a5a6ff]">
+        <Zap aria-hidden="true" size={22} />
+      </div>
+      <div className="flex flex-col">
+        <span className="text-[19px] font-semibold leading-tight tracking-tight text-[#e5e7eb]">
           FocusTrack
         </span>
+        <span className="text-xs font-medium text-[#a3a8b7]">Estudos &amp; Foco</span>
       </div>
-      <p className="font-label-md text-label-md text-on-surface-variant">
-        Estudos &amp; Foco de Alta Precisão
-      </p>
     </header>
   );
 }

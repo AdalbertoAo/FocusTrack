@@ -1,5 +1,4 @@
-import { ShieldCheck } from 'lucide-react';
-import { FeatureStepsList } from './FeatureStepsList';
+import { LoaderCircle, LogIn, ShieldCheck } from 'lucide-react';
 
 interface LoginCardProps {
   onGoogleLogin: () => void;
@@ -8,44 +7,48 @@ interface LoginCardProps {
 
 export function LoginCard({ onGoogleLogin, isLoading = false }: LoginCardProps) {
   return (
-    <section className="lg:col-span-7 bg-surface-container-low border border-outline-variant/60 rounded-xl p-6 md:p-8 flex flex-col justify-between">
+    <section>
+      <h1 className="mb-4 text-2xl font-semibold leading-8 tracking-tight text-[#e5e7eb] lg:text-[36px] lg:leading-[1.15]">
+        Domine sua rotina de estudos.
+      </h1>
+
+      <p className="mb-10 max-w-lg text-[14px] leading-5 text-[#a3a8b7] lg:hidden">
+        Planeje frentes, sincronize blocos no calendário e elimine gargalos com foco mensurável.
+      </p>
+      <p className="mb-10 hidden max-w-lg text-[15px] leading-relaxed text-[#a3a8b7] lg:block">
+        Planeje frentes, sincronize com o Google Calendar e foque com métricas reais.
+      </p>
+
       <div>
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary-container/10 border border-primary/20 text-primary mb-5">
-          <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-          <span className="font-label-sm text-label-sm">Acesso Rápido</span>
-        </div>
-
-        <h1 className="font-headline-lg-mobile md:font-headline-lg text-headline-lg-mobile md:text-headline-lg text-on-surface mb-3">
-          Domine sua rotina de estudos.
-        </h1>
-
-        <p className="font-body-md text-body-md text-on-surface-variant mb-8 max-w-lg">
-          Organize frentes de engenharia e idiomas, sincronize blocos de tempo e elimine gargalos
-          com foco mensurável.
-        </p>
-
-        <FeatureStepsList />
-      </div>
-
-      <div className="pt-2">
         <button
           type="button"
           disabled={isLoading}
           onClick={onGoogleLogin}
-          className="w-full flex items-center justify-center gap-3 px-5 py-3.5 rounded-lg bg-primary-container hover:bg-primary disabled:opacity-60 text-on-primary-fixed font-headline-sm text-headline-sm transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-primary/40"
+          className="flex w-full items-center justify-center gap-3 rounded-lg bg-[#6366f1] px-5 py-3.5 text-[15px] font-medium text-white shadow-lg shadow-[#6366f1]/15 transition-colors duration-150 hover:bg-[#5558e6] focus:outline-none focus:ring-2 focus:ring-[#6366f1]/50 disabled:cursor-wait disabled:opacity-70"
         >
-          <svg aria-hidden="true" className="w-5 h-5 shrink-0" viewBox="0 0 24 24">
-            <path
-              d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27c3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10c5.35 0 9.25-3.67 9.25-9.09c0-1.15-.15-1.81-.15-1.81Z"
-              fill="currentColor"
-            />
-          </svg>
+          {isLoading ? (
+            <LoaderCircle aria-hidden="true" className="h-5 w-5 animate-spin" />
+          ) : (
+            <>
+              <LogIn aria-hidden="true" className="h-5 w-5 lg:hidden" />
+              <svg
+                aria-hidden="true"
+                className="hidden h-5 w-5 shrink-0 lg:block"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27c3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10c5.35 0 9.25-3.67 9.25-9.09c0-1.15-.15-1.81-.15-1.81Z"
+                  fill="currentColor"
+                />
+              </svg>
+            </>
+          )}
           <span>{isLoading ? 'Conectando...' : 'Entrar com Google'}</span>
         </button>
 
-        <p className="mt-3 text-center font-label-sm text-label-sm text-on-surface-variant flex items-center justify-center gap-1.5">
-          <ShieldCheck aria-hidden="true" className="text-secondary" size={14} />
-          <span>Autenticação via Supabase Auth + permissão Google Calendar</span>
+        <p className="mt-4 flex items-center gap-1.5 text-[12px] text-[#a3a8b7]/80">
+          <ShieldCheck aria-hidden="true" className="text-[#4edea3]" size={15} />
+          <span>Autenticação via Supabase Auth + Google Calendar</span>
         </p>
       </div>
     </section>

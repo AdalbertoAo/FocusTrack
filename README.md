@@ -158,7 +158,13 @@ Configure no Supabase a URL de redirect OAuth:
 http://localhost:3000/auth/callback
 ```
 
-Para produção, adicione também a URL pública correspondente ao callback.
+Em produção, configure no Vercel:
+
+- `NEXT_PUBLIC_SUPABASE_URL`: a Project URL mostrada no dashboard do Supabase, normalmente `https://<project-ref>.supabase.co`.
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY`: a chave pública do projeto Supabase.
+- `NEXT_PUBLIC_API_BASE_URL`: a URL base do serviço da API no Render, por exemplo `https://your-api-service.onrender.com`.
+
+São serviços diferentes: `NEXT_PUBLIC_SUPABASE_URL` não deve apontar para o domínio do Render. No Supabase, defina a URL do frontend em **Authentication → URL Configuration** e adicione `<url-do-frontend>/auth/callback` à lista de redirect URLs permitidas. Depois de alterar variáveis no Vercel, crie um novo deployment para que os valores sejam aplicados.
 
 Inicie o frontend:
 

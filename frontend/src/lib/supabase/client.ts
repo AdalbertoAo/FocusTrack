@@ -19,6 +19,14 @@ export function getSupabaseBrowserClient(): SupabaseClient {
     );
   }
 
+  const supabaseOrigin = new URL(supabaseUrl).origin;
+  const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL;
+  if (apiBaseUrl && new URL(apiBaseUrl).origin === supabaseOrigin) {
+    throw new Error(
+      "NEXT_PUBLIC_SUPABASE_URL está a apontar para a API FocusTrack. Usa a URL do projeto Supabase.",
+    );
+  }
+
   browserClient = createClient(supabaseUrl, supabaseAnonKey, {
     auth: {
       autoRefreshToken: true,
