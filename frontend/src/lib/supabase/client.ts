@@ -19,7 +19,14 @@ export function getSupabaseBrowserClient(): SupabaseClient {
     );
   }
 
-  const supabaseOrigin = new URL(supabaseUrl).origin;
+  const parsedSupabaseUrl = new URL(supabaseUrl);
+  if (parsedSupabaseUrl.hostname.endsWith(".onrender.com")) {
+    throw new Error(
+      "NEXT_PUBLIC_SUPABASE_URL está a apontar para a API Render. Usa a Project URL do Supabase.",
+    );
+  }
+
+  const supabaseOrigin = parsedSupabaseUrl.origin;
   const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL;
   if (apiBaseUrl && new URL(apiBaseUrl).origin === supabaseOrigin) {
     throw new Error(

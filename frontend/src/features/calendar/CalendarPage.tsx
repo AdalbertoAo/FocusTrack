@@ -146,7 +146,32 @@ type DraftTimeRange =
   | { startAt: string; endAt: string; durationMinutes: number }
   | { error: string };
 
-function getDraftTimeRange(draft: SessionDraft, timeZone: string): DraftTimeRange {
+function getDraftTimeRange(
+  draft: SessionDraft,
+  timeZone: string,
+  topics: ApiTopic[],
+  estimateFromTopics: boolean,
+): DraftTimeRange {
+  if (estimateFromTopics) {
+    const durationMinutes = draft.allocations.reduce((total, allocation) => {
+      const topic = topics.find((item) => item.id === allocation.topicId);
+      return total + (topic?.estimated_minutes ?? 0);
+    }, 0);
+    if (durationMinutes <= 0) {
+      return { error: "Seleciona pelo menos um tópico com tempo estimado." };
+    }
+
+    try {
+      const startAt = zonedDateTimeToIso(draft.date, draft.startTime, timeZone);
+      const endAt = new Date(Date.parse(startAt) + durationMinutes * 60_000).toISOString();
+      return { startAt, endAt, durationMinutes };
+    } catch (error) {
+      return {
+        error: error instanceof Error ? error.message : "Não foi possível validar o horário.",
+      };
+    }
+  }
+
   if (draft.startTime === draft.endTime) {
     return { error: "A hora de fim deve ser diferente da hora de início." };
   }
@@ -368,13 +393,6 @@ export function CalendarPage() {
         tracks.find((track) =>
           topics.some((topic) => topic.track_id === track.id && topic.status !== "done"),
         );
-      const defaultTopic =
-        preferredTopic ??
-        (defaultTrack
-          ? topics.find(
-              (topic) => topic.track_id === defaultTrack.id && topic.status !== "done",
-            )
-          : null);
       setEditingSession(null);
       setDraft({
         date,
@@ -384,7 +402,9 @@ export function CalendarPage() {
         notes: "",
         trackId: defaultTrack?.id ?? tracks[0]?.id ?? "",
         syncToGoogle: canSyncToGoogle,
-        allocations: defaultTopic ? [{ topicId: defaultTopic.id, minutes: "60" }] : [],
+        allocations: preferredTopic
+          ? [{ topicId: preferredTopic.id, minutes: String(preferredTopic.estimated_minutes) }]
+          : [],
       });
       setModalError(null);
       setModalOpen(true);
@@ -440,16 +460,12 @@ export function CalendarPage() {
     if (!accessToken || !draft) return;
     setModalError(null);
 
-    const timeRange = getDraftTimeRange(draft, timeZone);
+    const timeRange = getDraftTimeRange(draft, timeZone, topics, !editingSession);
     if ("error" in timeRange) {
       setModalError(timeRange.error);
       return;
     }
     const durationMinutes = timeRange.durationMinutes;
-    if (!draft.title.trim()) {
-      setModalError("Indica um título para a sessão.");
-      return;
-    }
     if (draft.allocations.length === 0 || draft.allocations.some((item) => !item.topicId)) {
       setModalError("Seleciona pelo menos um tópico para a sessão.");
       return;
@@ -457,23 +473,31 @@ export function CalendarPage() {
 
     const allocations = draft.allocations.map((allocation) => ({
       topic_id: allocation.topicId,
-      allocated_minutes:
-        draft.allocations.length === 1 ? durationMinutes : Number(allocation.minutes),
+      allocated_minutes: editingSession
+        ? draft.allocations.length === 1
+          ? durationMinutes
+          : Number(allocation.minutes)
+        : topics.find((topic) => topic.id === allocation.topicId)?.estimated_minutes ?? 0,
     }));
     if (allocations.some((allocation) => !Number.isInteger(allocation.allocated_minutes) || allocation.allocated_minutes <= 0)) {
       setModalError("Cada tópico precisa de uma alocação de tempo válida.");
       return;
     }
-    if (
-      allocations.length > 1 &&
-      allocations.reduce((sum, allocation) => sum + allocation.allocated_minutes, 0) !== durationMinutes
-    ) {
+    if (allocations.reduce((sum, allocation) => sum + allocation.allocated_minutes, 0) !== durationMinutes) {
       setModalError(`A soma das alocações tem de ser igual à duração da sessão (${durationMinutes} min).`);
       return;
     }
 
+    const selectedTopics = allocations
+      .map((allocation) => topics.find((topic) => topic.id === allocation.topic_id))
+      .filter((topic): topic is ApiTopic => topic !== undefined);
+    const generatedTitle =
+      selectedTopics.length === 1
+        ? selectedTopics[0].title
+        : selectedTopics.map((topic) => topic.title).join(" + ");
+
     const body = {
-      title: draft.title.trim(),
+      title: draft.title.trim() || generatedTitle.slice(0, 160),
       notes: draft.notes.trim() || null,
       start_at: timeRange.startAt,
       end_at: timeRange.endAt,
@@ -584,15 +608,30 @@ export function CalendarPage() {
       .formatToParts(new Date())
       .find((part) => part.type === "timeZoneName")?.value || timeZone;
 
-  const draftTimeRange = draft ? getDraftTimeRange(draft, timeZone) : null;
+  const draftTimeRange = draft
+    ? getDraftTimeRange(draft, timeZone, topics, !editingSession)
+    : null;
   const draftDuration =
     draftTimeRange && "durationMinutes" in draftTimeRange
       ? draftTimeRange.durationMinutes
       : 0;
   const allocatedMinutes =
-    draft?.allocations.length === 1
-      ? draftDuration
-      : draft?.allocations.reduce((total, item) => total + (Number(item.minutes) || 0), 0) || 0;
+    !draft
+      ? 0
+      : editingSession
+        ? draft.allocations.length === 1
+          ? draftDuration
+          : draft.allocations.reduce((total, item) => total + (Number(item.minutes) || 0), 0)
+        : draft.allocations.reduce(
+            (total, item) =>
+              total +
+              (topics.find((topic) => topic.id === item.topicId)?.estimated_minutes ?? 0),
+            0,
+          );
+  const draftEndParts =
+    draftTimeRange && "endAt" in draftTimeRange
+      ? getZonedParts(new Date(draftTimeRange.endAt), timeZone)
+      : null;
 
   return (
     <div className="min-h-screen bg-surface text-on-surface antialiased selection:bg-primary-container selection:text-on-primary-container">
@@ -1080,7 +1119,9 @@ export function CalendarPage() {
                   {editingSession ? "Editar sessão" : "Agendar sessão de estudo"}
                 </h2>
                 <p className="mt-1 font-body-sm text-body-sm text-on-surface-variant">
-                  Define o horário e distribui o tempo pelos tópicos.
+                  {editingSession
+                    ? "Define o horário e distribui o tempo pelos tópicos."
+                    : "Seleciona os tópicos e a hora de início; a duração é calculada pelas estimativas."}
                 </p>
               </div>
               <button
@@ -1104,11 +1145,18 @@ export function CalendarPage() {
                 <select
                   id="calendar-track"
                   value={draft.trackId}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    const trackId = event.target.value;
                     setDraft((current) =>
-                      current ? { ...current, trackId: event.target.value } : current,
-                    )
-                  }
+                      current
+                        ? {
+                            ...current,
+                            trackId,
+                            allocations: editingSession ? current.allocations : [],
+                          }
+                        : current,
+                    );
+                  }}
                   className="w-full rounded-lg border border-outline-variant/70 bg-surface-container-lowest px-3.5 py-2.5 font-body-md text-body-md text-on-surface outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/25"
                 >
                   <option value="">Seleciona uma frente</option>
@@ -1162,33 +1210,55 @@ export function CalendarPage() {
                     className="w-full rounded-lg border border-outline-variant/70 bg-surface-container-lowest px-3 py-2.5 font-mono-data text-mono-data text-on-surface outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/25"
                   />
                 </div>
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="calendar-end"
-                    className="font-label-md text-label-md text-on-surface-variant"
-                  >
-                    Fim
-                  </label>
-                  <input
-                    id="calendar-end"
-                    type="time"
-                    required
-                    step={300}
-                    value={draft.endTime}
-                    onChange={(event) =>
-                      setDraft((current) =>
-                        current ? { ...current, endTime: event.target.value } : current,
-                      )
-                    }
-                    className="w-full rounded-lg border border-outline-variant/70 bg-surface-container-lowest px-3 py-2.5 font-mono-data text-mono-data text-on-surface outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/25"
-                  />
-                </div>
+                {editingSession ? (
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="calendar-end"
+                      className="font-label-md text-label-md text-on-surface-variant"
+                    >
+                      Fim
+                    </label>
+                    <input
+                      id="calendar-end"
+                      type="time"
+                      required
+                      step={300}
+                      value={draft.endTime}
+                      onChange={(event) =>
+                        setDraft((current) =>
+                          current ? { ...current, endTime: event.target.value } : current,
+                        )
+                      }
+                      className="w-full rounded-lg border border-outline-variant/70 bg-surface-container-lowest px-3 py-2.5 font-mono-data text-mono-data text-on-surface outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/25"
+                    />
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <span className="font-label-md text-label-md text-on-surface-variant">
+                      Fim calculado
+                    </span>
+                    <div className="rounded-lg border border-outline-variant/70 bg-surface-container-low px-3 py-2.5 font-mono-data text-mono-data text-on-surface">
+                      {draftTimeRange && "endAt" in draftTimeRange
+                        ? `${formatTime(draftTimeRange.endAt, timeZone)}${
+                            draftEndParts?.date !== draft.date
+                              ? ` · ${dateLabel(draftEndParts?.date ?? draft.date, {
+                                  day: "2-digit",
+                                  month: "short",
+                                })}`
+                              : ""
+                          }`
+                        : "--:--"}
+                    </div>
+                  </div>
+                )}
               </div>
               <p className="font-label-sm text-label-sm text-on-surface-variant">
                 {draftTimeRange && "error" in draftTimeRange
                   ? draftTimeRange.error
-                  : `Duração: ${Math.floor(draftDuration / 60)}h ${pad(draftDuration % 60)}min`}
-                {draft.endTime <= draft.startTime && draftDuration > 0
+                  : `Duração: ${Math.floor(draftDuration / 60)}h ${pad(draftDuration % 60)}min${
+                      !editingSession ? " · calculada pelas estimativas dos tópicos" : ""
+                    }`}
+                {editingSession && draft.endTime <= draft.startTime && draftDuration > 0
                   ? " · termina no dia seguinte"
                   : ""}
               </p>
@@ -1198,12 +1268,11 @@ export function CalendarPage() {
                   htmlFor="calendar-title"
                   className="font-label-md text-label-md text-on-surface-variant"
                 >
-                  Título da sessão
+                  Título da sessão{editingSession ? "" : " (opcional)"}
                 </label>
                 <input
                   id="calendar-title"
                   type="text"
-                  required
                   maxLength={160}
                   value={draft.title}
                   onChange={(event) =>
@@ -1211,7 +1280,17 @@ export function CalendarPage() {
                       current ? { ...current, title: event.target.value } : current,
                     )
                   }
-                  placeholder="Ex.: Rever algoritmos de grafos"
+                  placeholder={
+                    !editingSession && draft.allocations.length
+                      ? topics
+                          .filter((topic) =>
+                            draft.allocations.some((allocation) => allocation.topicId === topic.id),
+                          )
+                          .map((topic) => topic.title)
+                          .join(" + ")
+                          .slice(0, 160)
+                      : "Ex.: Rever algoritmos de grafos"
+                  }
                   className="w-full rounded-lg border border-outline-variant/70 bg-surface-container-lowest px-3.5 py-2.5 font-body-md text-body-md text-on-surface outline-none transition placeholder:text-outline focus:border-primary focus:ring-2 focus:ring-primary/25"
                 />
               </div>
@@ -1219,7 +1298,9 @@ export function CalendarPage() {
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-3">
                   <span className="font-label-md text-label-md text-on-surface-variant">
-                    Tópicos e alocação de tempo
+                    {editingSession
+                      ? "Tópicos e alocação de tempo"
+                      : "Tópicos (tempo estimado)"}
                   </span>
                   <button
                     type="button"
@@ -1239,7 +1320,9 @@ export function CalendarPage() {
                                   {
                                     topicId: nextTopic.id,
                                     minutes: String(
-                                      Math.max(1, draftDuration - allocatedMinutes),
+                                      editingSession
+                                        ? Math.max(1, draftDuration - allocatedMinutes)
+                                        : nextTopic.estimated_minutes,
                                     ),
                                   },
                                 ],
@@ -1287,7 +1370,11 @@ export function CalendarPage() {
                       className="min-w-0 rounded-lg border border-outline-variant/70 bg-surface-container-lowest px-3 py-2.5 font-body-sm text-body-sm text-on-surface outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
                     >
                       <option value="">Seleciona um tópico</option>
-                      {topics.map((topic) => (
+                      {topics
+                        .filter(
+                          (topic) => editingSession || topic.track_id === draft.trackId,
+                        )
+                        .map((topic) => (
                         <option
                           key={topic.id}
                           value={topic.id}
@@ -1300,34 +1387,47 @@ export function CalendarPage() {
                         </option>
                       ))}
                     </select>
-                    <div className="relative">
-                      <input
-                        aria-label={`Minutos alocados ao tópico ${index + 1}`}
-                        type="number"
-                        min="1"
-                        step="1"
-                        disabled={draft.allocations.length === 1}
-                        value={draft.allocations.length === 1 ? draftDuration : allocation.minutes}
-                        onChange={(event) =>
-                          setDraft((current) =>
-                            current
-                              ? {
-                                  ...current,
-                                  allocations: current.allocations.map((item, itemIndex) =>
-                                    itemIndex === index
-                                      ? { ...item, minutes: event.target.value }
-                                      : item,
-                                  ),
-                                }
-                              : current,
-                          )
-                        }
-                        className="w-full rounded-lg border border-outline-variant/70 bg-surface-container-lowest px-2 py-2.5 pr-8 font-mono-data text-mono-data text-on-surface outline-none focus:border-primary focus:ring-2 focus:ring-primary/25 disabled:opacity-70"
-                      />
-                      <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 font-label-sm text-label-sm text-on-surface-variant">
-                        min
-                      </span>
-                    </div>
+                    {editingSession ? (
+                      <div className="relative">
+                        <input
+                          aria-label={`Minutos alocados ao tópico ${index + 1}`}
+                          type="number"
+                          min="1"
+                          step="1"
+                          disabled={draft.allocations.length === 1}
+                          value={draft.allocations.length === 1 ? draftDuration : allocation.minutes}
+                          onChange={(event) =>
+                            setDraft((current) =>
+                              current
+                                ? {
+                                    ...current,
+                                    allocations: current.allocations.map((item, itemIndex) =>
+                                      itemIndex === index
+                                        ? { ...item, minutes: event.target.value }
+                                        : item,
+                                    ),
+                                  }
+                                : current,
+                            )
+                          }
+                          className="w-full rounded-lg border border-outline-variant/70 bg-surface-container-lowest px-2 py-2.5 pr-8 font-mono-data text-mono-data text-on-surface outline-none focus:border-primary focus:ring-2 focus:ring-primary/25 disabled:opacity-70"
+                        />
+                        <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 font-label-sm text-label-sm text-on-surface-variant">
+                          min
+                        </span>
+                      </div>
+                    ) : (
+                      <div
+                        aria-label={`Tempo estimado do tópico ${index + 1}`}
+                        className="flex items-center justify-center rounded-lg border border-outline-variant/70 bg-surface-container-low px-2 py-2.5 font-mono-data text-mono-data text-on-surface"
+                      >
+                        {topics.find((topic) => topic.id === allocation.topicId)
+                          ?.estimated_minutes ?? 0}
+                        <span className="ml-1 font-label-sm text-label-sm text-on-surface-variant">
+                          min
+                        </span>
+                      </div>
+                    )}
                     <button
                       type="button"
                       aria-label={`Remover tópico ${index + 1}`}
@@ -1357,8 +1457,12 @@ export function CalendarPage() {
                       : "text-tertiary"
                   }`}
                 >
-                  {allocatedMinutes} de {draftDuration} minutos alocados
-                  {draft.allocations.length === 1 ? " (o tópico recebe a sessão toda)" : ""}
+                  {editingSession
+                    ? `${allocatedMinutes} de ${draftDuration} minutos alocados`
+                    : `${allocatedMinutes} minutos estimados no total`}
+                  {editingSession && draft.allocations.length === 1
+                    ? " (o tópico recebe a sessão toda)"
+                    : ""}
                 </p>
                 {topics.length === 0 && (
                   <p className="rounded-lg border border-tertiary/30 bg-tertiary/10 p-3 font-body-sm text-body-sm text-tertiary">

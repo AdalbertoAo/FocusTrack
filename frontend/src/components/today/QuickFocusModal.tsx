@@ -75,8 +75,14 @@ function QuickFocusModalContent({
   const [error, setError] = useState<string | null>(null);
 
   const availableTopics = topics.filter((topic) => topic.track_id === trackId);
+  const selectedTopic = availableTopics.find((topic) => topic.id === topicId) ?? null;
   const focusMinutes = preset === "25-5" ? 25 : preset === "50-10" ? 50 : customFocus;
   const breakMinutes = preset === "25-5" ? 5 : preset === "50-10" ? 10 : customBreak;
+  const estimatedRemaining = selectedTopic
+    ? Math.max(0, selectedTopic.estimated_minutes - selectedTopic.actual_focus_minutes)
+    : 0;
+  const effectiveFocusMinutes =
+    estimatedRemaining > 0 ? Math.min(focusMinutes, estimatedRemaining) : focusMinutes;
 
   const handleTrackChange = (nextTrackId: string) => {
     setTrackId(nextTrackId);
@@ -292,9 +298,16 @@ function QuickFocusModalContent({
             <div className="flex items-center justify-between">
               <span className="font-label-md text-label-md text-on-surface-variant">Preset do Pomodoro</span>
               <span className="font-mono-data text-mono-data text-on-surface-variant">
-                {focusMinutes}m foco · {breakMinutes}m pausa
+                {effectiveFocusMinutes}m foco · {breakMinutes}m pausa
               </span>
             </div>
+            {selectedTopic && (
+              <p className="font-label-sm text-label-sm text-on-surface-variant">
+                {estimatedRemaining > 0
+                  ? `Estimativa restante: ${estimatedRemaining} min. O próximo ciclo respeita esse limite.`
+                  : "Estimativa atingida; será usado o tempo do preset."}
+              </p>
+            )}
             <div aria-label="Preset do Pomodoro" className="grid grid-cols-3 gap-2" role="radiogroup">
               {([
                 ["25-5", "25/5", "Clássico"],

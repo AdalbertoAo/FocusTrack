@@ -1,3 +1,5 @@
+import { beginRequestActivity } from "@/lib/requestActivity";
+
 interface ApiRequestOptions {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
   body?: object;
@@ -27,32 +29,37 @@ export async function apiRequest<T>(
     headers["Content-Type"] = "application/json";
   }
 
-  const response = await fetch(`${baseUrl}${path}`, {
-    method: options.method ?? "GET",
-    headers,
-    body: options.body ? JSON.stringify(options.body) : undefined,
-    cache: "no-store",
-  });
+  const finishRequestActivity = beginRequestActivity();
+  try {
+    const response = await fetch(`${baseUrl}${path}`, {
+      method: options.method ?? "GET",
+      headers,
+      body: options.body ? JSON.stringify(options.body) : undefined,
+      cache: "no-store",
+    });
 
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  const responseText = await response.text();
-  let payload: unknown;
-  if (responseText) {
-    try {
-      payload = JSON.parse(responseText);
-    } catch {
-      throw new Error(`O backend devolveu uma resposta inválida (${response.status}).`);
+    if (response.status === 204) {
+      return undefined as T;
     }
-  }
 
-  if (!response.ok) {
-    const error = isRecord(payload) && isRecord(payload.error) ? payload.error : null;
-    const message = error && typeof error.message === "string" ? error.message : null;
-    throw new Error(message ?? `Pedido ao backend falhou (${response.status}).`);
-  }
+    const responseText = await response.text();
+    let payload: unknown;
+    if (responseText) {
+      try {
+        payload = JSON.parse(responseText);
+      } catch {
+        throw new Error(`O backend devolveu uma resposta inválida (${response.status}).`);
+      }
+    }
 
-  return payload as T;
+    if (!response.ok) {
+      const error = isRecord(payload) && isRecord(payload.error) ? payload.error : null;
+      const message = error && typeof error.message === "string" ? error.message : null;
+      throw new Error(message ?? `Pedido ao backend falhou (${response.status}).`);
+    }
+
+    return payload as T;
+  } finally {
+    finishRequestActivity();
+  }
 }

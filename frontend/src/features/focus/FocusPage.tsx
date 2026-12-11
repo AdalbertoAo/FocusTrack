@@ -63,6 +63,17 @@ function formatMinutes(minutes: number): string {
   return remaining ? `${hours}h ${remaining}m` : `${hours}h`;
 }
 
+function getPlannedFocusMinutes(
+  topic: ApiTopic | null,
+  baseMinutes: number,
+  additionalFocusedMinutes = 0,
+): number {
+  if (!topic) return baseMinutes;
+  const remainingEstimate =
+    topic.estimated_minutes - topic.actual_focus_minutes - additionalFocusedMinutes;
+  return remainingEstimate > 0 ? Math.min(baseMinutes, remainingEstimate) : baseMinutes;
+}
+
 const DIFFICULTY_OPTIONS: { value: FocusDifficulty; label: string; selected: string }[] = [
   { value: "easy", label: "Fácil", selected: "border-secondary/40 bg-secondary/15 text-secondary" },
   { value: "medium", label: "Médio", selected: "border-tertiary/40 bg-tertiary/15 text-tertiary" },
@@ -166,6 +177,16 @@ export function FocusPage() {
     return () => window.clearInterval(interval);
   }, []);
 
+  const activeTopic = topics.find((topic) => topic.id === activePomodoro?.topic_id) ?? null;
+  const selectedTopic = topics.find((topic) => topic.id === selectedTopicId) ?? activeTopic;
+  const selectedFocusMinutes = getPlannedFocusMinutes(
+    selectedTopic,
+    profile?.pomodoro_focus_minutes ?? 25,
+  );
+  const selectedEstimateRemaining = selectedTopic
+    ? Math.max(0, selectedTopic.estimated_minutes - selectedTopic.actual_focus_minutes)
+    : 0;
+
   useEffect(() => {
     if (!breakRunning || breakDeadline === null) return;
     const interval = window.setInterval(() => {
@@ -189,7 +210,7 @@ export function FocusPage() {
     ? activePomodoro.status === "running"
       ? Math.max(0, Math.floor((Date.parse(activePomodoro.target_end_at) - clockNow) / 1000))
       : activePomodoro.remaining_seconds
-    : (profile?.pomodoro_focus_minutes ?? 25) * 60;
+    : selectedFocusMinutes * 60;
   const elapsedSeconds = activePomodoro
     ? Math.max(0, activePomodoro.planned_focus_minutes * 60 - focusRemaining)
     : 0;
@@ -197,7 +218,7 @@ export function FocusPage() {
     ? Math.max(0, Math.ceil((breakDeadline - clockNow) / 1000))
     : breakSeconds;
   const timerTotal = mode === "focus"
-    ? (activePomodoro?.planned_focus_minutes ?? profile?.pomodoro_focus_minutes ?? 25) * 60
+    ? (activePomodoro?.planned_focus_minutes ?? selectedFocusMinutes) * 60
     : (mode === "short"
       ? (profile?.pomodoro_short_break_minutes ?? 5)
       : (profile?.pomodoro_long_break_minutes ?? 15)) * 60;
@@ -207,8 +228,6 @@ export function FocusPage() {
     : 0;
   const ringOffset = RING_CIRCUMFERENCE * ringProgress;
 
-  const activeTopic = topics.find((topic) => topic.id === activePomodoro?.topic_id) ?? null;
-  const selectedTopic = topics.find((topic) => topic.id === selectedTopicId) ?? activeTopic;
   const sessionDetails = activeSession?.id === contextSessionId ? activeSession : null;
   const sessionTitle = sessionDetails?.title?.trim();
   const sessionTrack = sessionDetails?.allocations[0]?.track_name ?? activeTopic?.track_name;
@@ -251,13 +270,19 @@ export function FocusPage() {
     topicId: string,
     focusMinutes: number,
     sessionId?: string | null,
+    additionalFocusedMinutes = 0,
   ) => {
     if (!accessToken) throw new Error("A sessão expirou. Inicia sessão novamente.");
+    const plannedFocusMinutes = getPlannedFocusMinutes(
+      topics.find((topic) => topic.id === topicId) ?? null,
+      focusMinutes,
+      additionalFocusedMinutes,
+    );
     const started = await apiRequest<ApiPomodoro>("/api/pomodoros/start", accessToken, {
       method: "POST",
       body: {
         topic_id: topicId,
-        planned_focus_minutes: focusMinutes,
+        planned_focus_minutes: plannedFocusMinutes,
         ...(sessionId ? { session_id: sessionId } : {}),
       },
     });
@@ -270,7 +295,31 @@ export function FocusPage() {
     setBreakDeadline(null);
     setBreakSeconds(0);
     setQuickFocusOpen(false);
-    showToast("Foco iniciado.");
+    showToast(
+      plannedFocusMinutes < focusMinutes
+        ? `Ciclo ajustado a ${plannedFocusMinutes} min restantes da estimativa.`
+        : "Foco iniciado.",
+    );
+  };
+
+  const addTopicFocusMinutes = (topicId: string, focusedMinutes: number) => {
+    if (focusedMinutes <= 0) return;
+    setTopics((current) =>
+      current.map((topic) =>
+        topic.id === topicId
+          ? {
+              ...topic,
+              actual_focus_minutes: topic.actual_focus_minutes + focusedMinutes,
+              overflow_minutes: Math.max(
+                0,
+                topic.actual_focus_minutes + focusedMinutes - topic.estimated_minutes,
+              ),
+              is_overflow:
+                topic.actual_focus_minutes + focusedMinutes > topic.estimated_minutes,
+            }
+          : topic,
+      ),
+    );
   };
 
   const handleStartFromQuickFocus = (topicId: string, focusMinutes: number) =>
@@ -337,7 +386,11 @@ export function FocusPage() {
       } else if (activePomodoro) {
         await toggleFocusPause();
       } else if (selectedTopicId) {
-        await startPomodoro(selectedTopicId, profile.pomodoro_focus_minutes, sessionDetails?.id);
+        await startPomodoro(
+          selectedTopicId,
+          profile.pomodoro_focus_minutes,
+          sessionDetails?.id,
+        );
       } else {
         setQuickFocusOpen(true);
       }
@@ -358,15 +411,21 @@ export function FocusPage() {
         setBreakRunning(false);
       } else if (activePomodoro && accessToken) {
         const previous = activePomodoro;
-        await apiRequest<ApiPomodoro>(`/api/pomodoros/${previous.id}/finish`, accessToken, {
+        const finished = await apiRequest<ApiPomodoro>(
+          `/api/pomodoros/${previous.id}/finish`,
+          accessToken,
+          {
           method: "POST",
           body: { completed: false },
-        });
+          },
+        );
+        addTopicFocusMinutes(previous.topic_id, finished.actual_focus_minutes);
         setActivePomodoro(null);
         await startPomodoro(
           previous.topic_id,
           profile.pomodoro_focus_minutes,
           previous.session_id,
+          finished.actual_focus_minutes,
         );
         showToast("Ciclo reiniciado; o tempo anterior foi guardado.");
       }
@@ -413,15 +472,23 @@ export function FocusPage() {
     setMutating(true);
     try {
       const previous = activePomodoro;
-      await apiRequest<ApiPomodoro>(`/api/pomodoros/${previous.id}/finish`, accessToken, {
+      const finished = await apiRequest<ApiPomodoro>(
+        `/api/pomodoros/${previous.id}/finish`,
+        accessToken,
+        {
         method: "POST",
         body: { completed: false },
-      });
+        },
+      );
+      addTopicFocusMinutes(previous.topic_id, finished.actual_focus_minutes);
       const next = await apiRequest<ApiPomodoro>("/api/pomodoros/start", accessToken, {
         method: "POST",
         body: {
           topic_id: topicId,
-          planned_focus_minutes: Math.max(1, Math.ceil(focusRemaining / 60)),
+          planned_focus_minutes: getPlannedFocusMinutes(
+            topics.find((topic) => topic.id === topicId) ?? null,
+            profile?.pomodoro_focus_minutes ?? 25,
+          ),
           ...(previous.session_id ? { session_id: previous.session_id } : {}),
         },
       });
@@ -476,19 +543,33 @@ export function FocusPage() {
 
   const finishPomodoro = async (data: WrapUpData) => {
     if (!accessToken || !activePomodoro) throw new Error("Não existe uma sessão de foco ativa.");
-    await apiRequest<ApiPomodoro>(`/api/pomodoros/${activePomodoro.id}/finish`, accessToken, {
-      method: "POST",
-      body: {
-        completed: data.completed,
-        topic_difficulty: data.topicDifficulty ?? undefined,
-        mark_topic_done: data.markTopicDone,
+    const finished = await apiRequest<ApiPomodoro>(
+      `/api/pomodoros/${activePomodoro.id}/finish`,
+      accessToken,
+      {
+        method: "POST",
+        body: {
+          completed: data.completed,
+          topic_difficulty: data.topicDifficulty ?? undefined,
+          mark_topic_done: data.markTopicDone,
+        },
       },
-    });
+    );
     setTopics((current) =>
       current.map((topic) =>
         topic.id === activePomodoro.topic_id
           ? {
               ...topic,
+              actual_focus_minutes: topic.actual_focus_minutes + finished.actual_focus_minutes,
+              overflow_minutes: Math.max(
+                0,
+                topic.actual_focus_minutes +
+                  finished.actual_focus_minutes -
+                  topic.estimated_minutes,
+              ),
+              is_overflow:
+                topic.actual_focus_minutes + finished.actual_focus_minutes >
+                topic.estimated_minutes,
               difficulty: data.topicDifficulty ?? topic.difficulty,
               status: data.markTopicDone ? "done" : topic.status,
             }
@@ -698,6 +779,17 @@ export function FocusPage() {
                 </div>
 
                 <div className="flex w-full max-w-sm flex-col items-center gap-2 sm:max-w-none sm:flex-row sm:flex-wrap sm:justify-center sm:gap-3">
+                  {mode === "focus" &&
+                    !activePomodoro &&
+                    selectedTopic &&
+                    (selectedEstimateRemaining === 0 ||
+                      selectedFocusMinutes < (profile?.pomodoro_focus_minutes ?? 25)) && (
+                      <p className="w-full text-center font-label-sm text-label-sm text-on-surface-variant">
+                        {selectedEstimateRemaining > 0
+                          ? `Ciclo ajustado aos ${selectedFocusMinutes} min restantes da estimativa.`
+                          : "Estimativa atingida; será usado o tempo padrão do Pomodoro."}
+                      </p>
+                    )}
                   <button
                     type="button"
                     disabled={mutating}

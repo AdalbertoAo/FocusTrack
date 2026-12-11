@@ -26,6 +26,9 @@ def make_handler_class(router: Router, *, allowed_origins: tuple[str, ...]) -> t
         def do_GET(self) -> None:  # noqa: N802
             self._handle("GET")
 
+        def do_HEAD(self) -> None:  # noqa: N802
+            self._handle("GET")
+
         def do_POST(self) -> None:  # noqa: N802
             self._handle("POST")
 
@@ -115,8 +118,11 @@ def make_handler_class(router: Router, *, allowed_origins: tuple[str, ...]) -> t
                 self.send_header(k, v)
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
-            if payload:
-                self.wfile.write(payload)
+            if payload and self.command != "HEAD":
+                try:
+                    self.wfile.write(payload)
+                except (BrokenPipeError, ConnectionResetError):
+                    logger.debug("Client disconnected before the response body was sent.")
 
     return FocusRequestHandler
 

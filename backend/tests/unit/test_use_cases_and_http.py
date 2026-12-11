@@ -8,6 +8,7 @@ import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import Mock
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -28,9 +29,9 @@ from focus_calendar.domain.entities.study import (
 )
 from focus_calendar.domain.entities.user import GoogleCalendarConnection, UserProfile
 from focus_calendar.domain.errors import AuthenticationError, ExternalServiceError
-from focus_calendar.infrastructure.http.router import HttpRequest
+from focus_calendar.infrastructure.http.router import HttpRequest, HttpResponse
 from focus_calendar.infrastructure.http.routes import AppUseCases, build_router
-from focus_calendar.infrastructure.http.server import create_http_server
+from focus_calendar.infrastructure.http.server import create_http_server, make_handler_class
 
 
 class FakeTokenVerifier:
@@ -575,6 +576,11 @@ class EndToEndRouterAndServerTests(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 self.assertEqual(json.loads(resp.read().decode("utf-8")), {"status": "ok"})
 
+            head_request = Request(f"http://127.0.0.1:{port}/", method="HEAD")
+            with urlopen(head_request, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.read(), b"")
+
             req = Request(
                 f"http://127.0.0.1:{port}/api/me",
                 headers={"Origin": "http://localhost:3000"},
@@ -587,6 +593,22 @@ class EndToEndRouterAndServerTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join(timeout=2)
+
+    def test_server_ignores_broken_pipe_when_client_disconnects(self) -> None:
+        router, _ = _build_test_app()
+        handler_class = make_handler_class(router, allowed_origins=())
+        handler = object.__new__(handler_class)
+        handler.command = "GET"
+        handler.headers = {}
+        handler.send_response = Mock()
+        handler.send_header = Mock()
+        handler.end_headers = Mock()
+        handler.wfile = Mock()
+        handler.wfile.write.side_effect = BrokenPipeError()
+
+        handler._write_response(HttpResponse(200, {"status": "ok"}))
+
+        handler.wfile.write.assert_called_once()
 
 
 if __name__ == "__main__":

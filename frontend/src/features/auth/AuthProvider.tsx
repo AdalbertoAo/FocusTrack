@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Suspense,
   createContext,
   useCallback,
   useContext,
@@ -11,6 +12,8 @@ import {
 } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { beginRequestActivity } from "@/lib/requestActivity";
+import { ServerRequestLoading } from "@/components/ui/ServerRequestLoading";
 
 interface AuthContextValue {
   session: Session | null;
@@ -70,26 +73,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signInWithGoogle = useCallback(async (reconnectCalendar = false) => {
-    const supabase = getSupabaseBrowserClient();
-    const { error: signInError } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: `${window.location.origin}/auth/callback${
-          reconnectCalendar ? "?reconnect_calendar=1" : ""
-        }`,
-        scopes: "openid email profile https://www.googleapis.com/auth/calendar",
-        queryParams: {
-          access_type: "offline",
-          prompt: "consent",
+    const finishRequestActivity = beginRequestActivity();
+    try {
+      const supabase = getSupabaseBrowserClient();
+      const { error: signInError } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback${
+            reconnectCalendar ? "?reconnect_calendar=1" : ""
+          }`,
+          scopes: "openid email profile https://www.googleapis.com/auth/calendar",
+          queryParams: {
+            access_type: "offline",
+            prompt: "consent",
+          },
         },
-      },
-    });
-    if (signInError) throw signInError;
+      });
+      if (signInError) throw signInError;
+    } finally {
+      finishRequestActivity();
+    }
   }, []);
 
   const signOut = useCallback(async () => {
-    const { error: signOutError } = await getSupabaseBrowserClient().auth.signOut();
-    if (signOutError) throw signOutError;
+    const finishRequestActivity = beginRequestActivity();
+    try {
+      const { error: signOutError } = await getSupabaseBrowserClient().auth.signOut();
+      if (signOutError) throw signOutError;
+    } finally {
+      finishRequestActivity();
+    }
   }, []);
 
   const value = useMemo(
@@ -97,7 +110,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [session, loading, error, signInWithGoogle, signOut],
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+      <Suspense fallback={null}>
+        <ServerRequestLoading />
+      </Suspense>
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth(): AuthContextValue {
