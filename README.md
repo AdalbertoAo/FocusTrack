@@ -247,6 +247,8 @@ Fluxo resumido:
 3. O backend cria ou reutiliza a conexão Google do utilizador.
 4. Novas sessões podem ser sincronizadas para o calendário dedicado configurado por `GOOGLE_CALENDAR_NAME`.
 
+Os eventos sincronizados incluem dois lembretes personalizados, ambos 15 minutos antes do início: um por email e outro como notificação do Google Calendar. Esta configuração também é mantida quando uma sessão sincronizada é atualizada.
+
 Não execute tokens ou refresh tokens em código-fonte ou logs.
 
 ## Segurança

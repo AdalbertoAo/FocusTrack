@@ -10,6 +10,7 @@ from focus_calendar.domain.errors import ExternalServiceError
 
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_CALENDAR_BASE = "https://www.googleapis.com/calendar/v3"
+EVENT_REMINDER_MINUTES = 15
 
 
 class HttpGoogleCalendarClient:
@@ -151,6 +152,13 @@ class HttpGoogleCalendarClient:
             "end": {
                 "dateTime": payload.end_at.isoformat(),
                 "timeZone": payload.timezone,
+            },
+            "reminders": {
+                "useDefault": False,
+                "overrides": [
+                    {"method": "email", "minutes": EVENT_REMINDER_MINUTES},
+                    {"method": "popup", "minutes": EVENT_REMINDER_MINUTES},
+                ],
             },
         }
 

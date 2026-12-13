@@ -32,6 +32,7 @@ from focus_calendar.domain.errors import AuthenticationError, ExternalServiceErr
 from focus_calendar.infrastructure.http.router import HttpRequest, HttpResponse
 from focus_calendar.infrastructure.http.routes import AppUseCases, build_router
 from focus_calendar.infrastructure.http.server import create_http_server, make_handler_class
+from focus_calendar.infrastructure.calendar.google_calendar_client import HttpGoogleCalendarClient
 
 
 class FakeTokenVerifier:
@@ -609,6 +610,30 @@ class EndToEndRouterAndServerTests(unittest.TestCase):
         handler._write_response(HttpResponse(200, {"status": "ok"}))
 
         handler.wfile.write.assert_called_once()
+
+
+class GoogleCalendarEventPayloadTests(unittest.TestCase):
+    def test_calendar_events_include_email_and_popup_reminders(self) -> None:
+        payload = CalendarEventPayload(
+            summary="Estudar",
+            description="Sessão de estudo",
+            start_at=datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc),
+            end_at=datetime(2026, 12, 14, 11, 0, tzinfo=timezone.utc),
+            timezone="UTC",
+        )
+
+        body = HttpGoogleCalendarClient._to_google_event_body(payload)
+
+        self.assertEqual(
+            body["reminders"],
+            {
+                "useDefault": False,
+                "overrides": [
+                    {"method": "email", "minutes": 15},
+                    {"method": "popup", "minutes": 15},
+                ],
+            },
+        )
 
 
 if __name__ == "__main__":
