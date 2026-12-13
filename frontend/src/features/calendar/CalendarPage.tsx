@@ -49,6 +49,7 @@ const HOUR_HEIGHT = 56;
 const FIRST_HOUR = 0;
 const VISIBLE_HOURS = 24;
 const VISIBLE_MINUTES = VISIBLE_HOURS * 60;
+const MIN_SESSION_GAP_MINUTES = 15;
 const HOURS = Array.from({ length: VISIBLE_HOURS }, (_, index) => index);
 
 function pad(value: number): string {
@@ -134,6 +135,37 @@ function formatTime(iso: string, timeZone: string): string {
     hourCycle: "h23",
     timeZone,
   }).format(new Date(iso));
+}
+
+function getScheduleValidationError(
+  startAt: string,
+  endAt: string,
+  sessions: ApiStudySession[],
+  excludeSessionId?: string,
+): string | null {
+  const start = Date.parse(startAt);
+  const end = Date.parse(endAt);
+  if (start <= Date.now()) {
+    return "A sessão tem de começar num horário futuro.";
+  }
+
+  const gap = MIN_SESSION_GAP_MINUTES * 60_000;
+  const hasConflict = sessions.some((studySession) => {
+    if (
+      studySession.id === excludeSessionId ||
+      studySession.status === "cancelled"
+    ) {
+      return false;
+    }
+
+    const existingStart = Date.parse(studySession.start_at);
+    const existingEnd = Date.parse(studySession.end_at);
+    return start < existingEnd + gap && end + gap > existingStart;
+  });
+
+  return hasConflict
+    ? "Deixa pelo menos 15 minutos entre esta sessão e as outras."
+    : null;
 }
 
 function addMinutesToTime(time: string, minutes: number): string {
@@ -465,6 +497,22 @@ export function CalendarPage() {
       setModalError(timeRange.error);
       return;
     }
+    const scheduleChanged =
+      !editingSession ||
+      Date.parse(timeRange.startAt) !== Date.parse(editingSession.start_at) ||
+      Date.parse(timeRange.endAt) !== Date.parse(editingSession.end_at);
+    if (scheduleChanged && editingSession?.status !== "cancelled") {
+      const scheduleError = getScheduleValidationError(
+        timeRange.startAt,
+        timeRange.endAt,
+        sessions,
+        editingSession?.id,
+      );
+      if (scheduleError) {
+        setModalError(scheduleError);
+        return;
+      }
+    }
     const durationMinutes = timeRange.durationMinutes;
     if (draft.allocations.length === 0 || draft.allocations.some((item) => !item.topicId)) {
       setModalError("Seleciona pelo menos um tópico para a sessão.");
@@ -556,6 +604,29 @@ export function CalendarPage() {
     }
   };
 
+  const handleCompleteSession = async () => {
+    if (!accessToken || !editingSession || editingSession.status === "completed") return;
+    setSaving(true);
+    setModalError(null);
+    try {
+      const completed = await apiRequest<ApiStudySession>(
+        `/api/sessions/${editingSession.id}`,
+        accessToken,
+        { method: "PATCH", body: { status: "completed" } },
+      );
+      setSessions((current) =>
+        current.map((item) => (item.id === completed.id ? completed : item)),
+      );
+      setModalOpen(false);
+      setDraft(null);
+      setEditingSession(null);
+    } catch (requestError) {
+      setModalError(messageFrom(requestError));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const navigate = (route: NavRoute) => {
     if (route === "hoje") router.push("/today");
     else if (route === "frentes") router.push("/tracks");
@@ -607,10 +678,32 @@ export function CalendarPage() {
     new Intl.DateTimeFormat("pt-PT", { timeZone, timeZoneName: "short" })
       .formatToParts(new Date())
       .find((part) => part.type === "timeZoneName")?.value || timeZone;
+  const currentHourInTimeZone = getZonedParts(new Date(), timeZone).hour;
 
   const draftTimeRange = draft
     ? getDraftTimeRange(draft, timeZone, topics, !editingSession)
     : null;
+  const draftScheduleChanged =
+    Boolean(draft && !editingSession) ||
+    Boolean(
+      draftTimeRange &&
+        "startAt" in draftTimeRange &&
+        editingSession &&
+        (Date.parse(draftTimeRange.startAt) !== Date.parse(editingSession.start_at) ||
+          Date.parse(draftTimeRange.endAt) !== Date.parse(editingSession.end_at)),
+    );
+  const draftScheduleError =
+    draftTimeRange &&
+    "startAt" in draftTimeRange &&
+    draftScheduleChanged &&
+    editingSession?.status !== "cancelled"
+      ? getScheduleValidationError(
+          draftTimeRange.startAt,
+          draftTimeRange.endAt,
+          sessions,
+          editingSession?.id,
+        )
+      : null;
   const draftDuration =
     draftTimeRange && "durationMinutes" in draftTimeRange
       ? draftTimeRange.durationMinutes
@@ -877,6 +970,10 @@ export function CalendarPage() {
                   <span className="h-2 w-2 rounded-full bg-error" />
                   Erro de sincronização
                 </span>
+                <span className="inline-flex items-center gap-2 font-label-sm text-label-sm text-on-surface-variant">
+                  <span className="h-2 w-2 rounded-full bg-secondary" />
+                  Concluída
+                </span>
               </div>
               {!canSyncToGoogle && (
                 <span className="font-label-sm text-label-sm text-on-surface-variant">
@@ -973,17 +1070,21 @@ export function CalendarPage() {
                           const clockHour = FIRST_HOUR + hourOffset;
                           const slotDate = dayKey;
                           const slotTime = `${pad(clockHour)}:00`;
+                          const slotIsPast =
+                            slotDate < todayKey ||
+                            (slotDate === todayKey && clockHour <= currentHourInTimeZone);
                           return (
                             <button
                               key={hourOffset}
                               type="button"
+                              disabled={slotIsPast}
                               aria-label={`Agendar sessão em ${dateLabel(slotDate, {
                                 weekday: "long",
                                 day: "numeric",
                                 month: "long",
                               })} às ${slotTime}`}
                               onClick={() => openNewSession(slotDate, slotTime)}
-                              className="group relative flex w-full items-center justify-center border-b border-outline-variant/20 text-center transition-colors hover:bg-surface-container-high/40"
+                              className="group relative flex w-full items-center justify-center border-b border-outline-variant/20 text-center transition-colors hover:bg-surface-container-high/40 disabled:cursor-not-allowed disabled:bg-surface-container-lowest/40 disabled:hover:bg-surface-container-lowest/40"
                               style={{ height: HOUR_HEIGHT }}
                             >
                               <span className="pointer-events-none rounded bg-surface-container px-2 py-1 font-label-sm text-label-sm text-primary opacity-0 transition-opacity group-hover:opacity-100">
@@ -995,9 +1096,10 @@ export function CalendarPage() {
 
                         {(sessionsByDay.get(dayKey) ?? []).map(({ session: studySession, top, height }) => {
                           const color = getSessionColor(studySession);
+                          const isCompleted = studySession.status === "completed";
                           const syncStatus = studySession.google_sync_status;
                           const SyncIcon =
-                            syncStatus === "synced"
+                            isCompleted || syncStatus === "synced"
                               ? Check
                               : syncStatus === "pending"
                                 ? RefreshCw
@@ -1017,32 +1119,52 @@ export function CalendarPage() {
                                 timeZone,
                               )} – ${formatTime(studySession.end_at, timeZone)}\n${getSyncLabel(
                                 studySession,
-                              )}`}
-                              className="absolute left-1 right-1 z-10 flex min-h-6 flex-col justify-between overflow-hidden rounded-lg border border-l-[3px] bg-surface-container p-1.5 text-left shadow-md transition-colors hover:bg-surface-container-high sm:p-2"
+                              )}${isCompleted ? "\nSessão concluída" : ""}`}
+                              aria-label={`${studySession.title || topicSummary || "Sessão de estudo"}${
+                                isCompleted ? ", concluída" : ""
+                              }`}
+                              className={`absolute left-1 right-1 z-10 flex min-h-6 flex-col justify-between overflow-hidden rounded-lg border border-l-[3px] p-1.5 text-left shadow-md transition-colors sm:p-2 ${
+                                isCompleted
+                                  ? "border-secondary/60 bg-secondary/10 hover:bg-secondary/20"
+                                  : "bg-surface-container hover:bg-surface-container-high"
+                              }`}
                               style={{
                                 top,
                                 height,
-                                borderColor: `${color}66`,
-                                borderLeftColor: color,
+                                borderColor: isCompleted ? undefined : `${color}66`,
+                                borderLeftColor: isCompleted ? undefined : color,
                               }}
                             >
                               <span className="flex items-start justify-between gap-1">
-                                <span className="line-clamp-2 min-w-0 font-label-sm text-label-sm font-semibold leading-tight text-on-surface">
+                                <span
+                                  className={`line-clamp-2 min-w-0 font-label-sm text-label-sm font-semibold leading-tight ${
+                                    isCompleted
+                                      ? "text-on-surface-variant line-through"
+                                      : "text-on-surface"
+                                  }`}
+                                >
                                   {studySession.title || topicSummary || "Sessão de estudo"}
                                 </span>
-                                <SyncIcon
-                                  aria-hidden="true"
-                                  size={14}
-                                  className={`shrink-0 ${
-                                    syncStatus === "synced"
-                                      ? "text-secondary"
-                                      : syncStatus === "pending"
-                                        ? "animate-spin text-tertiary"
-                                        : syncStatus === "error"
-                                          ? "text-error"
-                                          : "text-on-surface-variant"
-                                  }`}
-                                />
+                                {isCompleted ? (
+                                  <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-secondary/20 px-1 py-0.5 font-label-sm text-[9px] font-semibold text-secondary">
+                                    <Check aria-hidden="true" size={11} />
+                                    Concluída
+                                  </span>
+                                ) : (
+                                  <SyncIcon
+                                    aria-hidden="true"
+                                    size={14}
+                                    className={`shrink-0 ${
+                                      syncStatus === "synced"
+                                        ? "text-secondary"
+                                        : syncStatus === "pending"
+                                          ? "animate-spin text-tertiary"
+                                          : syncStatus === "error"
+                                            ? "text-error"
+                                            : "text-on-surface-variant"
+                                    }`}
+                                  />
+                                )}
                               </span>
                               <span className="mt-1 flex items-center justify-between gap-1 font-mono-data text-[10px] text-on-surface-variant sm:text-[11px]">
                                 <span className="truncate" style={{ color }}>
@@ -1180,6 +1302,7 @@ export function CalendarPage() {
                     id="calendar-date"
                     type="date"
                     required
+                    min={editingSession ? undefined : todayKey}
                     value={draft.date}
                     onChange={(event) =>
                       setDraft((current) =>
@@ -1262,6 +1385,11 @@ export function CalendarPage() {
                   ? " · termina no dia seguinte"
                   : ""}
               </p>
+              {draftScheduleError && (
+                <p role="alert" className="font-label-sm text-label-sm text-error">
+                  {draftScheduleError}
+                </p>
+              )}
 
               <div className="space-y-1.5">
                 <label
@@ -1531,7 +1659,30 @@ export function CalendarPage() {
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant/40 pt-4">
-                {editingSession ? (
+                {editingSession && editingSession.status !== "cancelled" ? (
+                  <div className="flex flex-wrap items-center gap-1">
+                    {editingSession.status !== "completed" && (
+                      <button
+                        type="button"
+                        onClick={() => void handleCompleteSession()}
+                        disabled={saving}
+                        className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 font-label-md text-label-md text-secondary transition-colors hover:bg-secondary/10 disabled:opacity-50"
+                      >
+                        <Check aria-hidden="true" size={16} />
+                        Marcar como concluída
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteSession()}
+                      disabled={saving}
+                      className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 font-label-md text-label-md text-error transition-colors hover:bg-error-container/25 disabled:opacity-50"
+                    >
+                      <Trash2 aria-hidden="true" size={16} />
+                      Excluir
+                    </button>
+                  </div>
+                ) : editingSession ? (
                   <button
                     type="button"
                     onClick={() => void handleDeleteSession()}

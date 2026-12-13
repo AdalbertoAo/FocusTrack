@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from focus_calendar.application.ports.repositories import (
     GoogleConnectionRepository,
@@ -28,6 +28,8 @@ from focus_calendar.domain.services.session_planner import (
     compute_session_duration_minutes,
     normalize_utc_datetime,
 )
+
+MIN_SESSION_GAP = timedelta(minutes=15)
 
 
 def parse_iso_datetime(value: object, *, field_name: str) -> datetime:
@@ -154,6 +156,7 @@ class SessionUseCases:
         start_at = parse_iso_datetime(payload.get("start_at"), field_name="start_at")
         end_at = parse_iso_datetime(payload.get("end_at"), field_name="end_at")
         duration_minutes = compute_session_duration_minutes(start_at, end_at)
+        self._validate_schedule(user_id, start_at, end_at)
 
         raw_allocs = payload.get("allocations")
         if not isinstance(raw_allocs, list):
@@ -200,6 +203,31 @@ class SessionUseCases:
             else existing.end_at
         )
         duration_minutes = compute_session_duration_minutes(start_at, end_at)
+        next_status = existing.status
+        if "status" in payload:
+            try:
+                next_status = SessionStatus(str(payload["status"]))
+            except ValueError as exc:
+                raise ValidationError("'status' must be scheduled, in_progress, completed, or cancelled.") from exc
+
+        schedule_changed = start_at != existing.start_at or end_at != existing.end_at
+        reactivating_session = (
+            existing.status == SessionStatus.CANCELLED and next_status != SessionStatus.CANCELLED
+        )
+        scheduling_status_changed = (
+            next_status in {SessionStatus.SCHEDULED, SessionStatus.IN_PROGRESS}
+            and next_status != existing.status
+        )
+        if (
+            next_status != SessionStatus.CANCELLED
+            and (schedule_changed or reactivating_session or scheduling_status_changed)
+        ):
+            self._validate_schedule(
+                user_id,
+                start_at,
+                end_at,
+                exclude_session_id=existing.id,
+            )
 
         if "allocations" in payload:
             raw_allocs = payload["allocations"]
@@ -224,11 +252,7 @@ class SessionUseCases:
             existing.title = str(payload["title"]).strip() if payload["title"] is not None else None
         if "notes" in payload:
             existing.notes = str(payload["notes"]).strip() if payload["notes"] is not None else None
-        if "status" in payload:
-            try:
-                existing.status = SessionStatus(str(payload["status"]))
-            except ValueError as exc:
-                raise ValidationError("'status' must be scheduled, in_progress, completed, or cancelled.") from exc
+        existing.status = next_status
         if "sync_to_google_calendar" in payload:
             existing.sync_to_google_calendar = bool(payload["sync_to_google_calendar"])
 
@@ -272,6 +296,27 @@ class SessionUseCases:
         found = self._topics.get_many_by_ids(user_id, topic_ids)
         if len(found) != len(set(topic_ids)):
             raise NotFoundError("One or more selected topics do not exist.")
+
+    def _validate_schedule(
+        self,
+        user_id: str,
+        start_at: datetime,
+        end_at: datetime,
+        *,
+        exclude_session_id: str | None = None,
+    ) -> None:
+        if start_at <= datetime.now(timezone.utc):
+            raise ValidationError("A sessão tem de começar num horário futuro.")
+
+        nearby_sessions = self._sessions.list_in_window(
+            user_id,
+            start_utc=start_at - MIN_SESSION_GAP,
+            end_utc=end_at + MIN_SESSION_GAP,
+        )
+        for existing in nearby_sessions:
+            if existing.id == exclude_session_id or existing.status == SessionStatus.CANCELLED:
+                continue
+            raise ValidationError("Deve existir um intervalo mínimo de 15 minutos entre sessões.")
 
     def _get_google_access_context(self, user_id: str) -> tuple[str, str, str] | None:
         conn = self._google_connections.get_by_user_id(user_id)

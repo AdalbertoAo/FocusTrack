@@ -480,7 +480,7 @@ class EndToEndRouterAndServerTests(unittest.TestCase):
         ).body
 
         # 4. Creating multi-topic session with mismatched allocation fails (400)
-        now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+        now = (datetime.now(timezone.utc) + timedelta(hours=2)).replace(second=0, microsecond=0)
         bad_session = router.dispatch(
             _req(
                 "POST",
@@ -634,6 +634,105 @@ class GoogleCalendarEventPayloadTests(unittest.TestCase):
                 ],
             },
         )
+
+
+class SessionScheduleValidationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.router, _ = _build_test_app()
+        track_response = self.router.dispatch(
+            _req(
+                "POST",
+                "/api/tracks",
+                {
+                    "name": "Programação",
+                    "track_type": "subject",
+                    "color": "#3B82F6",
+                    "weekly_goal_minutes": 300,
+                },
+            )
+        )
+        self.assertEqual(track_response.status, 201)
+        topic_response = self.router.dispatch(
+            _req(
+                "POST",
+                "/api/topics",
+                {
+                    "track_id": track_response.body["id"],
+                    "title": "Algoritmos",
+                    "estimated_minutes": 30,
+                },
+            )
+        )
+        self.assertEqual(topic_response.status, 201)
+        self.topic_id = topic_response.body["id"]
+
+    def create_session(self, start_at: datetime) -> HttpResponse:
+        return self.router.dispatch(
+            _req(
+                "POST",
+                "/api/sessions",
+                {
+                    "start_at": start_at.isoformat(),
+                    "end_at": (start_at + timedelta(minutes=30)).isoformat(),
+                    "allocations": [{"topic_id": self.topic_id, "allocated_minutes": 30}],
+                    "sync_to_google_calendar": False,
+                },
+            )
+        )
+
+    def test_create_rejects_a_past_session(self) -> None:
+        response = self.create_session(datetime.now(timezone.utc) - timedelta(hours=1))
+
+        self.assertEqual(response.status, 400)
+        self.assertEqual(response.body["error"]["code"], "validation_error")
+
+    def test_create_requires_fifteen_minute_gap(self) -> None:
+        first_start = datetime.now(timezone.utc) + timedelta(days=2)
+        first = self.create_session(first_start)
+        self.assertEqual(first.status, 201)
+
+        too_soon = self.create_session(first_start + timedelta(minutes=44))
+        self.assertEqual(too_soon.status, 400)
+        self.assertEqual(too_soon.body["error"]["code"], "validation_error")
+
+        valid_gap = self.create_session(first_start + timedelta(minutes=45))
+        self.assertEqual(valid_gap.status, 201)
+
+    def test_update_rejects_a_session_that_breaks_the_gap(self) -> None:
+        first_start = datetime.now(timezone.utc) + timedelta(days=3)
+        first = self.create_session(first_start)
+        second = self.create_session(first_start + timedelta(minutes=45))
+        self.assertEqual(first.status, 201)
+        self.assertEqual(second.status, 201)
+
+        collision = self.router.dispatch(
+            _req(
+                "PATCH",
+                f"/api/sessions/{second.body['id']}",
+                {
+                    "start_at": (first_start + timedelta(minutes=40)).isoformat(),
+                    "end_at": (first_start + timedelta(minutes=70)).isoformat(),
+                },
+            )
+        )
+
+        self.assertEqual(collision.status, 400)
+        self.assertEqual(collision.body["error"]["code"], "validation_error")
+
+    def test_session_can_be_marked_completed_without_rescheduling_it(self) -> None:
+        created = self.create_session(datetime.now(timezone.utc) + timedelta(days=5))
+        self.assertEqual(created.status, 201)
+
+        completed = self.router.dispatch(
+            _req(
+                "PATCH",
+                f"/api/sessions/{created.body['id']}",
+                {"status": "completed"},
+            )
+        )
+
+        self.assertEqual(completed.status, 200)
+        self.assertEqual(completed.body["status"], "completed")
 
 
 if __name__ == "__main__":

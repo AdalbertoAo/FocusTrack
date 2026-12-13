@@ -10,6 +10,7 @@ O projeto combina um frontend Next.js responsivo com uma API Python sem framewor
 - Gestão de frentes de estudo, metas semanais e arquivamento.
 - Gestão de tópicos, estimativas, dificuldade, estado e recursos externos.
 - Calendário semanal e diário com horários das 00:00 às 24:00.
+- Sessões concluídas destacadas; novos horários só podem ser futuros e mantêm 15 minutos livres entre sessões.
 - Temporizador Pomodoro com pausas curtas e longas.
 - Métricas semanais e comparação de progresso por frente.
 - Autenticação com Supabase.
